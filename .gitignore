@@ -1,0 +1,16 @@
+node_modules/
+dist/
+target/
+.env
+*.log
+.local/
+coverage/
+playwright-report/
+test-results/
+*.zip
+*.webm
+*.mp4
+.DS_Store
+.idea/
+.vscode/
+uploads/

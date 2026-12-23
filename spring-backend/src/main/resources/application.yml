@@ -1,0 +1,21 @@
+spring:
+  data:
+    mongodb:
+      uri: ${MONGO_URI}
+      auto-index-creation: true
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+server:
+  port: ${SPRING_PORT:8080}
+  error:
+    include-message: never
+dinesync:
+  secret: ${SERVICE_SECRET}
+  demo: ${DEMO_MODE:false}
+  restaurant: ${RESTAURANT_ID}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
