@@ -2,11 +2,14 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync } from 'node:fs'
+import { createServer as createHttpServer, request } from 'node:http'
 import { createServer } from 'node:net'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { MongoMemoryReplSet } from 'mongodb-memory-server-core'
 import { testMongo } from '../scripts/mongo.mjs'
+
+const springUrl = 'http://127.0.0.1:8098'
 
 // A test worker owns its database and every service it may stop or restart.
 export class LocalStack {
@@ -21,11 +24,40 @@ export class LocalStack {
     JWT_SECRET: randomUUID(),
     DEMO_PASSWORD: randomUUID(),
     SERVICE_SECRET: randomUUID(),
-    SERVICE_URL: 'http://127.0.0.1:8098',
+    SERVICE_URL: '',
     SPRING_PORT: '8098',
     SERVER_ADDRESS: '127.0.0.1',
     PORT: '5018',
     MONGO_URI: '',
+  }
+
+  // The test proxy sits between Express and Spring. Dropping a browser response
+  // instead would let Express finish checkout and clear the pending cart.
+  private dropReply = false
+  private proxy = createHttpServer((incoming, outgoing) => {
+    const { method, headers, url } = incoming
+    const upstream = request(springUrl + url, { method, headers }, (reply) => {
+      reply.on('error', () => outgoing.destroy())
+      if (
+        this.dropReply &&
+        method === 'POST' &&
+        url === '/internal/orders' &&
+        reply.statusCode === 200
+      ) {
+        this.dropReply = false
+        reply.once('end', () => outgoing.destroy())
+        reply.resume()
+        return
+      }
+      outgoing.writeHead(reply.statusCode!, reply.headers)
+      reply.pipe(outgoing)
+    })
+    upstream.on('error', () => outgoing.destroy())
+    incoming.pipe(upstream)
+  })
+
+  dropNextOrderReply() {
+    this.dropReply = true
   }
 
   private run(command: string, args: string[], cwd = '.') {
@@ -46,6 +78,10 @@ export class LocalStack {
     this.mongo = await testMongo()
     this.env.MONGO_URI = this.mongo.getUri('dinesync_test')
     await this.startSpring()
+    await once(this.proxy.listen(0, '127.0.0.1'), 'listening')
+    const address = this.proxy.address()
+    if (!address || typeof address === 'string') throw Error('Missing test proxy port')
+    this.env.SERVICE_URL = 'http://127.0.0.1:' + address.port
     this.gateway = this.run(process.execPath, ['dist/index.js'], 'express-backend')
     await ready(this.gateway, 'http://127.0.0.1:' + this.env.PORT + '/api/v1/health')
     this.web = this.run(
@@ -72,7 +108,7 @@ export class LocalStack {
       'spring-backend/target/orders-1.0.0.jar',
       '--logging.level.root=WARN',
     ])
-    await ready(this.spring, this.env.SERVICE_URL + '/actuator/health')
+    await ready(this.spring, springUrl + '/actuator/health')
   }
 
   async stopSpring() {
@@ -81,6 +117,7 @@ export class LocalStack {
 
   async close() {
     await Promise.all([stop(this.web), stop(this.gateway), this.stopSpring()])
+    if (this.proxy.listening) await new Promise<void>((resolve) => this.proxy.close(() => resolve()))
     await this.mongo?.stop()
   }
 }

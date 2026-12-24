@@ -73,7 +73,11 @@ async function shot(p: Page, name: string) {
   if (process.env.DINESYNC_SCREENSHOTS !== 'true') return
   await p.evaluate(() => document.fonts.ready)
   await p.waitForTimeout(850)
-  await p.screenshot({ path: 'docs/screenshots/' + name + '.png', animations: 'disabled' })
+  await p.screenshot({
+    path: 'docs/screenshots/' + name + '.png',
+    animations: 'disabled',
+    style: '.qrCard img { filter: blur(4px) }',
+  })
   if (['ADMIN', 'GUEST', 'KITCHEN', 'WAITER'].includes(name)) {
     await sharp('docs/screenshots/' + name + '.png')
       .resize(1050)
@@ -150,7 +154,7 @@ test('A · QR to review, staff, revenue and responsive layouts', async ({ browse
     .toBeTruthy()
   await shot(page, 'GUEST')
   await resize(page)
-  await page.setViewportSize({ width: 375, height: 812 })
+  await page.setViewportSize({ width: 390, height: 844 })
   await shot(page, 'mobile')
   await page.getByLabel('Veg only').check()
   await expect(page.locator('.dish').filter({ hasText: 'Butter Chicken' })).toHaveCount(0)
@@ -400,7 +404,7 @@ test('F · offline order reconciles on reconnect', async ({ browser }) => {
   await a.close()
   await admin.close()
 })
-test('G · real Spring shutdown, retained cart and retry', async ({ browser }) => {
+test('G · Spring shutdown and retry', { tag: '@local' }, async ({ browser }) => {
   if (!local) return test.skip(true, 'Requires a locally managed Spring child')
   const admin = await staffApi(browser, 'ADMIN'),
     a = await join(browser, admin, '12', 'Sam')
@@ -423,5 +427,42 @@ test('G · real Spring shutdown, retained cart and retry', async ({ browser }) =
   await expect(a.getByText('Order placed', { exact: true })).toBeVisible()
   expect(await get(a, '/orders')).toHaveLength(1)
   await a.close()
+  await admin.close()
+})
+
+test('H · lost reply after commit and retry', { tag: '@local' }, async ({ browser }) => {
+  if (!local) return test.skip(true, 'Requires the local Spring test proxy')
+  const admin = await staffApi(browser, 'ADMIN')
+  const guest = await join(browser, admin, '03', 'Nia')
+  await add(guest, 'Cold Coffee')
+  const { id, version } = await get(guest, '/cart')
+  const key = randomUUID()
+  local.dropNextOrderReply()
+  const failed = await api(guest, '/cart/submit', 'POST', { version }, key)
+  expect(failed.status()).toBe(503)
+
+  const pending = await get(guest, '/cart')
+  expect(pending.pending).toBe(key)
+  expect(pending.cart).toHaveLength(1)
+  const billPath = '/bills/' + id
+  const saved = await get(guest, billPath)
+  expect(saved.total).toBe(15645)
+  expect(saved.orders).toHaveLength(1)
+  expect(saved.orders[0].id).toBe(key)
+  const duplicate = await api(guest, '/cart/submit', 'POST', { version: pending.version }, randomUUID())
+  expect(duplicate.status()).toBe(409)
+
+  // A fresh page has to recover the operation key from the server.
+  await guest.reload()
+  await guest.locator('.dock button').nth(1).click()
+  await click(guest, 'Retry order')
+  await click(guest, 'Confirm')
+  await expect(guest.locator('.modal code')).toHaveText(saved.orders[0].number)
+  const cleared = await get(guest, '/cart')
+  expect(cleared.cart).toEqual([])
+  expect(cleared.pending).toBeUndefined()
+  expect(await get(guest, '/orders')).toHaveLength(1)
+  expect(await get(guest, billPath)).toEqual(saved)
+  await guest.close()
   await admin.close()
 })

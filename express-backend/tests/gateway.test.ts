@@ -48,6 +48,20 @@ describe('Gateway and replica set',()=>{
  await api.get('/api/v1/admin/staff').set(auth(waiter)).expect(403)
  await api.get('/api/v1/auth/me').set(auth(waiter)).expect(200)
  })
+ it('requires the refresh cookie and header, then revokes both tokens on logout', async () => {
+  const signed = await api.post('/api/v1/auth/login').send({demo:'WAITER'}).expect(200)
+  const session = signed.body.data.actor.session
+  const cookie = signed.headers['set-cookie'][0].split(';')[0]
+  const refresh = () => api.post('/api/v1/auth/refresh').send({session})
+  await refresh().set('Cookie',cookie).expect(403)
+  await refresh().set('X-DineSync','1').expect(401)
+  const renewed = await refresh().set('Cookie',cookie).set('X-DineSync','1').expect(200)
+  const headers = auth(renewed.body.data.access)
+  await api.get('/api/v1/auth/me').set(headers).expect(200)
+  await api.post('/api/v1/auth/logout').set(headers).expect(200)
+  await api.get('/api/v1/auth/me').set(headers).expect(401)
+  await refresh().set('Cookie',cookie).set('X-DineSync','1').expect(401)
+ })
  it('validates QR and session scope',async()=>{
  await api.get('/api/v1/tables/public/'+key).expect(200)
  await api.get('/api/v1/tables/public/'+randomUUID()).expect(404)

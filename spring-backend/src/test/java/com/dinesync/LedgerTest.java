@@ -77,6 +77,23 @@ class LedgerTest {
         verify(db,times(1)).insert(any(Order.class));
         assertEquals(9630, saved.total());
     }
+    @Test void rejectedRoundRetainsHistoryButRemovesItsShareAndTax() {
+        var first = ledger.place(order(), now);
+        when(db.findById("k", Order.class)).thenReturn(first);
+        when(db.save(any(Order.class))).thenAnswer(i -> i.getArgument(0));
+        ledger.place(new Create("next", "s", "07", venue, guests, List.of(dish(2, true)), 2L), now);
+        assertEquals(28890, saved.total());
+        assertThrows(IllegalArgumentException.class,
+            () -> ledger.advance("k", new Change(Status.REJECTED, " "), now));
+        ledger.advance("k", new Change(Status.REJECTED, "Sold out"), now);
+        assertEquals(2, saved.orders().size());
+        assertEquals(Status.REJECTED, saved.orders().getFirst().status());
+        assertEquals("Sold out", saved.orders().getFirst().events().getLast().reason());
+        assertEquals(19260, saved.total());
+        assertEquals(900, saved.tax());
+        assertEquals(List.of(6420L, 6420L, 6420L), saved.shares().stream().map(Share::amount).toList());
+    }
+
     @Test void stateMachineRejectsSkippingAndLateCancellation() {
         assertTrue(Ledger.valid(Status.PLACED,Status.REJECTED));
         assertTrue(Ledger.valid(Status.READY,Status.SERVED));
