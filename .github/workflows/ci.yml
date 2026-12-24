@@ -1,0 +1,32 @@
+name: DineSync
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: "**/package-lock.json"
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 21
+          distribution: temurin
+          cache: maven
+      - run: npm run setup
+      - run: npm --prefix frontend run lint && npm --prefix frontend run typecheck
+      - run: npm --prefix express-backend run lint
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: docker compose up -d --build --wait --wait-timeout 360
+      - run: npm run health && npm run e2e
+        env:
+          DINESYNC_E2E_EXTERNAL: "true"
+      - if: always()
+        run: docker compose down -v
