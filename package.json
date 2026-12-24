@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "npm --prefix frontend run build && npm --prefix express-backend run build && mvn -f spring-backend/pom.xml package -DskipTests",
-    "test": "npm --prefix frontend test && npm --prefix express-backend test && mvn -f spring-backend/pom.xml test",
+    "test": "npm --prefix frontend test && npm --prefix express-backend test && node scripts/test-ledger.mjs",
     "e2e": "playwright test",
     "seed": "node scripts/demo.mjs seed",
     "reset": "node scripts/demo.mjs reset",
