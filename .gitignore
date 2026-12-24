@@ -1,16 +1,50 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+!.env.*.example
+.aws/
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Local MongoDB data, downloaded binaries and uploaded files
+.local/
+uploads/
+*.log
+*.pid
+
+# Node, Vite, TypeScript and Maven output
 node_modules/
 dist/
+.vite/
+*.tsbuildinfo
+.eslintcache
 target/
-.env
-*.log
-.local/
+*.class
+
+# Test output and recordings
 coverage/
 playwright-report/
+blob-report/
 test-results/
+playwright/.auth/
 *.zip
 *.webm
 *.mp4
+
+# Editor, automation and operating system files
 .DS_Store
+Thumbs.db
+Desktop.ini
 .idea/
 .vscode/
-uploads/
+*.iml
+.classpath
+.project
+.settings/
+/.github/modernize/.runtime/
+/.github/modernize/java-upgrade/hooks/
