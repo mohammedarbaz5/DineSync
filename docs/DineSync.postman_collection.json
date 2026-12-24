@@ -1,0 +1,857 @@
+{
+  "info": {
+    "name": "DineSync · One order from table to payment",
+    "description": "Run in order against an isolated seeded demo only. Uses a free Table 03. Creates a visit, simulates payment, closes and cleans the table. No reset. Run-local variables hold access tokens.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5173/api/v1",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Check both services",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/health",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "pm.test('Services ready', () => pm.expect(result).to.deep.equal({mongo:true,spring:true}))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Open admin demo session",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"demo\": \"ADMIN\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "pm.variables.set('ADMIN',result.access)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Find a free Table 03",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/admin/tables",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "type": "string",
+              "value": "{{ADMIN}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "const table = result.tables.find(t => t.number === '03' && t.active && !t.dirty)",
+              "if (!table || result.sessions.some(s => s.table === table._id)) {",
+              "  pm.execution.setNextRequest(null)",
+              "  throw new Error('Table 03 must be clean and unoccupied. Use an isolated demo.')",
+              "}",
+              "pm.variables.set('tableToken',table.token)",
+              "pm.variables.set('tableId',table._id)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Join with a first name",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/sessions/join",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"token\": \"{{tableToken}}\",\n  \"name\": \"Mira\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', () => pm.response.to.have.status(201))",
+              "if(pm.response.code !== 201){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "pm.variables.set('guest',result.access)",
+              "pm.variables.set('session',result.actor.session)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Find a regular pizza",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/menu",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "type": "string",
+              "value": "{{guest}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "const pizza = result.items.find(x=>x.name==='Margherita Pizza' && x.available)",
+              "if(!pizza){pm.execution.setNextRequest(null);throw new Error('Expected the seeded menu')}",
+              "pm.variables.set('dish',pizza._id)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Check the fresh cart",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/cart",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "type": "string",
+              "value": "{{guest}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "if (result.cart.length !== 0 || result.participants.length !== 1) { pm.execution.setNextRequest(null); throw new Error('Unexpected group or items') }",
+              "pm.variables.set('version',result.version)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Add one pizza",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/cart/items",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "type": "string",
+              "value": "{{guest}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": {{version}},\n  \"line\": {\n    \"itemId\": \"{{dish}}\",\n    \"qty\": 1,\n    \"size\": \"Regular\",\n    \"spice\": \"Medium\",\n    \"extras\": [],\n    \"note\": \"\",\n    \"shared\": false\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read the updated cart revision",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/cart",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "type": "string",
+              "value": "{{guest}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "if (result.cart.length !== 1 || result.participants.length !== 1) { pm.execution.setNextRequest(null); throw new Error('Unexpected group or items') }",
+              "pm.variables.set('version',result.version)",
+              "pm.variables.set('orderKey',pm.variables.replaceIn('{{$guid}}'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Submit the cart",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/cart/submit",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{orderKey}}"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "type": "string",
+              "value": "{{guest}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": {{version}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', () => pm.response.to.have.status(201))",
+              "if(pm.response.code !== 201){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "pm.variables.set('order',result.id)",
+              "pm.test('New ticket',()=>pm.expect(result.status).to.equal('PLACED'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Replay the confirmation",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/cart/submit",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{orderKey}}"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "type": "string",
+              "value": "{{guest}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"version\": {{version}}\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', () => pm.response.to.have.status(201))",
+              "if(pm.response.code !== 201){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "pm.test('Same order ID',()=>pm.expect(result.id).to.equal(pm.variables.get('order')))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Open kitchen demo session",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"demo\": \"KITCHEN\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "pm.variables.set('KITCHEN',result.access)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Advance to ACCEPTED",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/orders/{{order}}/status",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "type": "string",
+              "value": "{{KITCHEN}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"ACCEPTED\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "pm.test('State persisted',()=>pm.expect(result.status).to.equal('ACCEPTED'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Advance to PREPARING",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/orders/{{order}}/status",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "type": "string",
+              "value": "{{KITCHEN}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"PREPARING\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "pm.test('State persisted',()=>pm.expect(result.status).to.equal('PREPARING'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Advance to READY",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/orders/{{order}}/status",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "type": "string",
+              "value": "{{KITCHEN}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"READY\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "pm.test('State persisted',()=>pm.expect(result.status).to.equal('READY'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Open waiter demo session",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/auth/login",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"demo\": \"WAITER\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "pm.variables.set('WAITER',result.access)"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Advance to SERVED",
+      "request": {
+        "method": "PATCH",
+        "url": "{{baseUrl}}/orders/{{order}}/status",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "type": "string",
+              "value": "{{WAITER}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"SERVED\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "pm.test('State persisted',()=>pm.expect(result.status).to.equal('SERVED'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read the served bill",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/bills/{{session}}",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "type": "string",
+              "value": "{{guest}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "pm.test('One order, seeded price plus tax',()=>{pm.expect(result.orders.length).to.equal(1);pm.expect(result.total).to.equal(31395)})",
+              "pm.variables.set('total',result.total)",
+              "pm.variables.set('paymentKey',pm.variables.replaceIn('{{$guid}}'))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Simulate full UPI payment",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/payments/simulate",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{paymentKey}}"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "type": "string",
+              "value": "{{guest}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"amount\": {{total}},\n  \"method\": \"UPI\",\n  \"result\": \"SUCCESS\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Verify payment",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/bills/{{session}}",
+        "header": [],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "type": "string",
+              "value": "{{guest}}"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data",
+              "pm.test('No balance left',()=>pm.expect(result.paid).to.equal(result.total))"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Close the visit",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/sessions/{{session}}/close",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "type": "string",
+              "value": "{{WAITER}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Mark the table clean",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/tables/{{tableId}}/clean",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "type": "string",
+              "value": "{{WAITER}}"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200))",
+              "if(pm.response.code !== 200){pm.execution.setNextRequest(null);throw new Error('Unexpected response')}",
+              "const result = pm.response.json().data"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

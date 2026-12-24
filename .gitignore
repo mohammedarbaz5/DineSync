@@ -35,6 +35,7 @@ playwright/.auth/
 *.zip
 *.webm
 *.mp4
+!/docs/demo/dinesync.mp4
 
 # Editor, automation and operating system files
 .DS_Store
